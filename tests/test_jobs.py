@@ -20,6 +20,8 @@ class QueueTests(unittest.TestCase):
                              RESUME=base / "02_Resume/resume.pdf")
             if module is profile_config:
                 overrides["PROFILE"] = self.profile
+            else:
+                overrides["QUEUE"] = base / "jobs.sqlite"
             change = patch.multiple(module, **overrides)
             change.start()
             self.addCleanup(change.stop)

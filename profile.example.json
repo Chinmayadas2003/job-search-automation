@@ -2,10 +2,10 @@
   "mode": "review",
   "timezone": "Asia/Kolkata",
   "roles": [
+    "senior software engineer",
     "backend engineer",
     "software engineer",
     "platform engineer",
-    "AI platform engineer",
     "software development engineer"
   ],
   "locations": [
@@ -14,7 +14,7 @@
   ],
   "remote_country": "India",
   "experience_min": 1,
-  "experience_max": 3,
+  "experience_max": 6,
   "excluded_employers": [],
   "priority_employers": [
     "Confluent",

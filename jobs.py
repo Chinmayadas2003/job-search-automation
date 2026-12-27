@@ -8,8 +8,8 @@ import re
 import sqlite3
 import tempfile
 import time
-from copy import copy
 from contextlib import closing
+from copy import copy
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -108,7 +108,7 @@ def add(db, book, job):
     config = settings()
     if excluded(job["company"], config):
         return
-    for data, in db.execute("SELECT data FROM leads"):
+    for data, in db.execute("SELECT data FROM leads UNION SELECT payload FROM alerts"):
         other = json.loads(data)
         if other["id"] == job["id"] and other["source"] == job["source"]:
             return
@@ -118,18 +118,31 @@ def add(db, book, job):
                 int(job["company"].casefold() in {name.casefold() for name in config["priority_employers"]})))
 
 
-def scan(db, book):
+def scan(db, book, *, queue_alerts=False):
     last = db.execute("SELECT max(stamp) FROM scans").fetchone()[0]
+    if queue_alerts and last and time.time() - last < 780:
+        print("Using the recent scan in the shared queue.")
+        return {}, {}
     window = min(86400, max(3900, time.time() - (last or 0) + 900))
     jobs, counts, errors = asyncio.run(discover(timedelta(seconds=window)))
     db.execute("BEGIN IMMEDIATE")
+    if queue_alerts and db.execute("SELECT max(stamp) FROM scans").fetchone()[0] != last:
+        print("Another process already completed discovery.")
+        return {}, {}
     book = workbook()
     for item in jobs:
-        add(db, book, dict(id=item.job_id, source=item.source, company=item.company,
-                           title=item.title, location=item.location, url=item.url,
-                           posted=item.posted_at.isoformat() if item.posted_at else None))
+        lead = dict(id=item.job_id, source=item.source, company=item.company,
+                    source_label=item.source_label, work_mode=item.work_mode, remote=item.remote,
+                    title=item.title, location=item.location, url=item.url,
+                    yoe_min=item.yoe_min, yoe_max=item.yoe_max,
+                    posted=item.posted_at.isoformat() if item.posted_at else None)
+        before = db.total_changes
+        add(db, book, lead)
+        if queue_alerts and db.total_changes > before:
+            db.execute("INSERT INTO alerts(lead, payload) VALUES(last_insert_rowid(), ?)", (json.dumps(lead),))
     db.execute("INSERT INTO scans VALUES(?,?,?)", (time.time(), json.dumps(counts), json.dumps(errors)))
     print(json.dumps(dict(sources=counts, errors=errors, matches=len(jobs))))
+    return counts, errors
 
 
 def status(db, book):
@@ -149,6 +162,7 @@ def process(db, book, args):
     job = json.loads(data)
     if args.action == "sent":
         db.execute("UPDATE leads SET notified=1 WHERE rowid=?", (args.number,))
+        db.execute("UPDATE alerts SET state='sent' WHERE lead=?", (args.number,))
         return
     if args.action == "resolve":
         if state != "reserved":
@@ -204,6 +218,23 @@ def process(db, book, args):
     print("Recorded", args.action, args.number)
 
 
+QUEUE = BASE / "jobs.sqlite"
+
+
+def discord_channel():
+    return settings()["discord_channel"].rsplit("/", 1)[-1]
+
+
+def open_queue():
+    db = sqlite3.connect(QUEUE, timeout=15)
+    db.execute("CREATE TABLE IF NOT EXISTS scans(stamp REAL, counts TEXT, errors TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS leads(key TEXT UNIQUE, data TEXT, found TEXT, priority INTEGER, state TEXT DEFAULT 'pending', reason TEXT, notified INTEGER DEFAULT 0)")
+    db.execute("""CREATE TABLE IF NOT EXISTS alerts(
+        lead INTEGER PRIMARY KEY, payload TEXT NOT NULL, state TEXT DEFAULT 'pending',
+        channel TEXT, message_id TEXT, started REAL)""")
+    return db
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["init", "scan", "status", "add", "reserve", "review", "skip", "applied", "sent", "resolve"])
@@ -231,9 +262,7 @@ def main():
     if args.action == "applied" and not (args.pay and (args.receipt or args.confirmation)):
         parser.error("pay and receipt required")
     book = workbook()
-    with closing(sqlite3.connect(BASE / "jobs.sqlite", timeout=15)) as db, db:
-        db.execute("CREATE TABLE IF NOT EXISTS scans(stamp REAL, counts TEXT, errors TEXT)")
-        db.execute("CREATE TABLE IF NOT EXISTS leads(key TEXT UNIQUE, data TEXT, found TEXT, priority INTEGER, state TEXT DEFAULT 'pending', reason TEXT, notified INTEGER DEFAULT 0)")
+    with closing(open_queue()) as db, db:
         if args.action == "scan":
             scan(db, book)
         if not db.in_transaction:

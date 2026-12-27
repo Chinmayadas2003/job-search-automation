@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "upstream/src"))
 from jobbot.filters import matches
 from jobbot.http import HttpClient
 from jobbot.models import SearchQuery, REMOTE
+from jobbot.service import JobService
 from jobbot.sources import build_sources, load_companies
 
 
@@ -59,13 +60,34 @@ async def discover(window):
             label = entry if isinstance(entry, str) else entry["label"]
             source = build_sources(http, [name], {name: [entry]})[0]
             tasks.append(fetch(source, label, local))
-    for source in build_sources(http, ["linkedin"], {}):
+    linkedin = build_sources(http, ["linkedin"], {})
+    for source in linkedin:
         for query in queries:
             tasks.append(fetch(source, source.name + "-" + query.locations[0], query))
     for source in build_sources(http, ["himalayas", "remoteok", "jobicy", "weworkremotely"], {}):
         tasks.append(fetch(source, source.name, remote))
     try:
         await asyncio.gather(*tasks)
+        # Same bounded detail lookup as upstream, shared across location watches.
+        service = JobService(linkedin)
+        memo = {}
+        budget = 25
+        for query in queries:
+            candidates = [job for job in jobs.values() if job.needs_detail
+                          and job.uid not in memo and matches(job, query, now=now, window=window)]
+            if not candidates or not budget:
+                continue
+            try:
+                result = await asyncio.wait_for(
+                    service.enrich(candidates, query, budget=budget, now=now, memo=memo), 45)
+            except asyncio.TimeoutError:
+                errors["linkedin-details"] = "TimeoutError"
+                break
+            budget -= min(budget, len(candidates))
+            for job in result.accepted:
+                jobs[job.uid] = job
+            for job in result.rejected:
+                jobs.pop(job.uid, None)
     finally:
         await http.close()
     return list(jobs.values()), counts, errors
