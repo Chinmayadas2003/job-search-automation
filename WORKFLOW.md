@@ -5,10 +5,21 @@ Use the repository root as the working directory. Run commands with the local vi
 ## Each run
 
 - For the fast run, execute `status` when the bot is enabled. Otherwise execute `scan` and allow up to 180 seconds. For the daily run, execute `status` and search Naukri for fresh roles using the profile. Add matches using `add --job JSON` with the string fields id, source, title, company, location, url. Use the actual posting ID and public HTTPS URL.
+- Use `doctor` to inspect the active setup and counts without printing individual jobs. The `status` command shows up to 15 pending or reserved rows with their queue numbers. Use these numbers for decisions and reservations. A job ID identifies the listing, while its queue number identifies your local record.
 - Read the current profile, tracker Filters and pending queue. Respect exclusions and any additional restrictions. Read the applicant's own `private/02_Resume/resume.pdf` before judging fit. If it is absent, limit the run to discovery. If a command fails, stop submissions and report the failure. Reconcile outstanding reservations before new submissions.
 - Rank fresh matches by relevance and employer priority. Check the actual posting, permanent or contract status, location and remote eligibility, employer, responsibilities, experience and level. Verify pay against the applicant's target. For estimates, cite dated comparable roles at the same level and location, record confidence, and distinguish estimates from advertised pay. Count confirmed applications across both schedules against the flexible daily target. Use only actual experience and truthful answers.
 - For obvious mismatches, use `skip NUMBER --reason TEXT`. For plausible roles with unclear requirements, pay, identity, or answers, use `review NUMBER --reason TEXT --research TEXT`. Include supporting links. Keep temporarily inaccessible listings pending.
 - In review mode, record promising leads in Review with evidence and a reason. Stop before any application action. In apply mode, continue only when the applicant explicitly authorized the workflow and the live Filters permit submissions. Check the current profile before each application.
+
+## Queue states
+
+| State | Meaning |
+| --- | --- |
+| `pending` | Ready for screening. Discord delivery has its own state. |
+| `skip` or `duplicate` | Out of scope or already tracked. |
+| `review` | Decision and evidence recorded in the workbook for the applicant. |
+| `reserved` | One submission is in progress or needs reconciliation. |
+| `applied` | Confirmation, receipt and workbook entry recorded. |
 
 ## Submission
 

@@ -16,6 +16,7 @@
   "experience_min": 1,
   "experience_max": 6,
   "excluded_employers": [],
+  "excluded_titles": [],
   "priority_employers": [
     "Confluent",
     "Databricks",

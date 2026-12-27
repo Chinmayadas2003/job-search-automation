@@ -16,7 +16,7 @@ class QueueTests(unittest.TestCase):
         base = Path(temp.name)
         self.profile = base / "profile.json"
         for module in (jobs, profile_config):
-            overrides = dict(BASE=base, TRACKER=base / "01_Tracker/Applications.xlsx",
+            overrides = dict(BASE=base, WORKSPACE=base, TRACKER=base / "01_Tracker/Applications.xlsx",
                              RESUME=base / "02_Resume/resume.pdf")
             if module is profile_config:
                 overrides["PROFILE"] = self.profile
@@ -45,6 +45,19 @@ class QueueTests(unittest.TestCase):
         self.run_command("review", "1", "--reason", "Unverified pay", "--research", "Example")
         self.assertEqual(jobs.workbook()["Review"]["I4"].value, "example")
         self.assertEqual(self.db.execute("SELECT count(*) FROM leads").fetchone()[0], 1)
+
+    def test_pause_and_diagnostics(self):
+        config = profile_config.settings()
+        config["mode"] = "apply"
+        self.profile.write_text(json.dumps(config))
+        jobs.RESUME.write_bytes(b"fixture")
+        book = jobs.workbook()
+        book["Filters"]["B2"] = "Yes"
+        book.save(jobs.TRACKER)
+        with self.assertRaisesRegex(SystemExit, "disabled"):
+            self.run_command("reserve", "1", "--destination", "1", self.job["url"], "--reason", "example")
+        self.run_command("doctor")
+        self.assertEqual(self.db.execute("SELECT state FROM leads").fetchone()[0], "pending")
 
     def test_reservation_and_receipt(self):
         config = profile_config.settings()

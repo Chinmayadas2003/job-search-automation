@@ -1,7 +1,9 @@
 """Headless entry point for the upstream jobbot, using its source adapters and matching rules."""
 import asyncio
 import logging
+import re
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -10,11 +12,12 @@ from profile_config import BASE, ROOT, settings
 if not (ROOT / "upstream/src/jobbot").is_dir():
     raise SystemExit("Run git submodule update --init before scanning.")
 sys.path.insert(0, str(ROOT / "upstream/src"))
-from jobbot.filters import matches
+from jobbot.filters import expand_location, matches
 from jobbot.http import HttpClient
 from jobbot.models import SearchQuery, REMOTE
 from jobbot.service import JobService
 from jobbot.sources import build_sources, load_companies
+from jobbot.sources.linkedin import MAX_REQUESTS_PER_FETCH
 
 
 def excluded(company, config):
@@ -27,10 +30,27 @@ def eligible_lead(job, now, window, queries, config):
         return False
     if excluded(job.company, config):
         return False
+    if any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", job.title, re.I)
+           for term in config.get("excluded_titles", [])):
+        return False
     return any(matches(job, q, now=now, window=window) for q in queries)
 
 
-async def discover(window):
+def linkedin_query(query, cycle):
+    """Rotate the upstream request budget across role/location pairs, including remote searches."""
+    places = {}
+    for place in query.locations:
+        places.setdefault(frozenset(expand_location(place)), place)
+    # The upstream adapter expands every role across every location in order.
+    locations = tuple(places.values())
+    start = cycle * MAX_REQUESTS_PER_FETCH % (len(query.roles) * len(locations))
+    role, place = divmod(start, len(locations))
+    roles = query.roles[role:] + query.roles[:role]
+    locations = locations[place:] + locations[:place]
+    return replace(query, roles=roles, locations=locations)
+
+
+async def discover(window, cycle=0):
     config = settings()
     criteria = (tuple(config["roles"]), config["experience_min"], config["experience_max"])
     local = SearchQuery(*criteria, tuple(config["locations"]))
@@ -63,9 +83,14 @@ async def discover(window):
     linkedin = build_sources(http, ["linkedin"], {})
     for source in linkedin:
         for query in queries:
-            tasks.append(fetch(source, source.name + "-" + query.locations[0], query))
+            tasks.append(fetch(source, source.name + "-" + query.locations[0], linkedin_query(query, cycle)))
     for source in build_sources(http, ["himalayas", "remoteok", "jobicy", "weworkremotely"], {}):
-        tasks.append(fetch(source, source.name, remote))
+        if source.name == "himalayas":
+            offset = cycle * 3 % len(remote.roles)
+            query = replace(remote, roles=remote.roles[offset:] + remote.roles[:offset])
+        else:
+            query = remote
+        tasks.append(fetch(source, source.name, query))
     try:
         await asyncio.gather(*tasks)
         # Same bounded detail lookup as upstream, shared across location watches.

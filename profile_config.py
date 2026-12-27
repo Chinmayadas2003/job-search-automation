@@ -1,5 +1,6 @@
 """Local settings and workbook creation for one applicant per checkout."""
 import json
+import os
 import re
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -9,10 +10,11 @@ from openpyxl.styles import Alignment
 from openpyxl.worksheet.table import Table
 
 ROOT = Path(__file__).resolve().parent
-BASE = ROOT / "private"
+BASE = Path(os.environ.get("JOB_SEARCH_HOME", ROOT / "private")).expanduser().resolve()
 PROFILE = BASE / "profile.json"
-TRACKER = BASE / "01_Tracker/Applications.xlsx"
-RESUME = BASE / "02_Resume/resume.pdf"
+WORKSPACE = Path(os.environ.get("JOB_SEARCH_WORKSPACE", BASE)).expanduser().resolve()
+TRACKER = WORKSPACE / "01_Tracker/Applications.xlsx"
+RESUME = WORKSPACE / "02_Resume" / os.environ.get("JOB_SEARCH_RESUME", "resume.pdf")
 HEADERS = {
     "Applied": ["Applied on", "Company", "Role", "Pay", "Location", "Job URL",
                 "Confirmation", "Research focus", "My notes", "Job ID"],
@@ -27,10 +29,16 @@ def settings():
     config = json.loads(PROFILE.read_text(encoding="utf-8"))
     if config["mode"] not in ("review", "apply"):
         raise SystemExit("Choose review or apply in private/profile.json.")
+    for field in ("roles", "locations", "excluded_employers", "priority_employers", "excluded_titles"):
+        if not isinstance(config.get(field, []), list) or any(
+                not isinstance(value, str) or not value.strip() for value in config.get(field, [])):
+            raise SystemExit(f"Use a list of non-empty strings for {field}.")
     if not (1 <= len(config["roles"]) <= 5 and 1 <= len(config["locations"]) <= 4):
         raise SystemExit("Set 1–5 roles and 1–4 locations.")
     if not 0 <= config["experience_min"] <= config["experience_max"]:
         raise SystemExit("Check the experience range.")
+    if not config["remote_country"].strip():
+        raise SystemExit("Set the country where you can work remotely.")
     if config["discord_channel"] and not re.fullmatch(
             r"https://discord\.com/channels/\d+/\d+", config["discord_channel"]):
         raise SystemExit("Use a private Discord channel URL or leave it blank.")
@@ -39,7 +47,8 @@ def settings():
 
 
 def initialize():
-    for folder in (TRACKER.parent, RESUME.parent, BASE / "03_Research", BASE / "04_Receipts"):
+    BASE.mkdir(parents=True, exist_ok=True)
+    for folder in (TRACKER.parent, RESUME.parent, WORKSPACE / "03_Research", WORKSPACE / "04_Receipts"):
         folder.mkdir(parents=True, exist_ok=True)
     for name in ("profile.json", "companies.json"):
         destination = BASE / name
@@ -65,4 +74,4 @@ def initialize():
         filters.append(["Pause submissions", "No"])
         filters.append(["Additional rules", ""])
         book.save(TRACKER)
-    print("Prepared private/. Edit profile.json and companies.json. Save your CV as 02_Resume/resume.pdf.")
+    print(f"Prepared {BASE}. Edit profile.json and companies.json. Save your CV as {RESUME}.")
