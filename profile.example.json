@@ -1,0 +1,31 @@
+{
+  "mode": "review",
+  "timezone": "Asia/Kolkata",
+  "roles": [
+    "backend engineer",
+    "software engineer",
+    "platform engineer",
+    "AI platform engineer",
+    "software development engineer"
+  ],
+  "locations": [
+    "Bengaluru",
+    "Bangalore"
+  ],
+  "remote_country": "India",
+  "experience_min": 1,
+  "experience_max": 3,
+  "excluded_employers": [],
+  "priority_employers": [
+    "Confluent",
+    "Databricks",
+    "MongoDB",
+    "Snowflake",
+    "Salesforce",
+    "Adobe"
+  ],
+  "target_compensation": "₹30 LPA total compensation",
+  "employment": "Permanent full-time",
+  "daily_target": 10,
+  "discord_channel": ""
+}

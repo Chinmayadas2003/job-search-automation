@@ -1,0 +1,20 @@
+{
+  "ashby": [
+    "confluent",
+    "snowflake"
+  ],
+  "greenhouse": [
+    "databricks",
+    "mongodb"
+  ],
+  "workday": [
+    {
+      "url": "https://adobe.wd5.myworkdayjobs.com/external_experienced",
+      "label": "Adobe"
+    },
+    {
+      "url": "https://salesforce.wd12.myworkdayjobs.com/External_Career_Site",
+      "label": "Salesforce"
+    }
+  ]
+}
